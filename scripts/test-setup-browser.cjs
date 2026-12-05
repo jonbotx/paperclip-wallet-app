@@ -23,20 +23,21 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
    await page.waitForFunction(()=>document.querySelector('#setup-backend').value===document.querySelector('#setup-installed').disabled.toString().replace('true','manual').replace('false','installed'));
    assert.equal(await page.locator('#setup-asp').inputValue(),installed?'https://ark.paperclippool.xyz':'https://operator.example');
    await page.locator('#setup-asp').fill('https://custom.example');
-   await page.locator('#setup-backend').selectOption('manual');
-   assert.equal(await page.locator('#setup-asp').inputValue(),'https://custom.example');
-   assert(await page.locator('#setup-rpc').isVisible());
-   await page.locator('#setup-backend').selectOption('electrum');
-   assert(await page.locator('#setup-rpc').isDisabled());
-   assert(await page.locator('#setup-electrum').isVisible());
-   await page.locator('#setup-electrum').fill('tcp://example.onion:50001');
-   assert.deepEqual(await page.evaluate(()=>setupChainSource()),{electrum:{url:'tcp://example.onion:50001',certificate_sha256:null,use_tor:true}});
-   await page.locator('#setup-electrum').fill('ssl://example.test:50002');
-   assert.equal(await page.evaluate(()=>setupChainSource().electrum.use_tor),false);
-   await page.locator('#setup-electrum-tor').check();
-   assert.equal(await page.evaluate(()=>setupChainSource().electrum.use_tor),true);
-   await page.locator('#setup-backend').selectOption('manual');
-   assert(await page.locator('#setup-electrum').isDisabled());
+   // This fork removes the public Electrum entry: there is no way to point the
+   // wallet at a public Electrum server, and the manual RPC option is locked
+   // whenever the server's own installed index is available.
+   assert.equal(await page.locator('#setup-electrum').count(),0,'Public Electrum entry must be removed');
+   assert.equal(await page.locator('#setup-electrum-fields').count(),0,'Public Electrum fields must be removed');
+   assert.equal(await page.locator('#setup-backend').evaluate(el=>[...el.options].some(o=>o.value==='electrum')),false,'Electrum option must not exist');
+   assert.equal(await page.locator('#setup-manual').isDisabled(),installed,'Manual RPC is locked when the server index is present');
+   if(installed) {
+    assert.equal(await page.evaluate(()=>setupChainSource()),'platform');
+    assert(await page.locator('#setup-rpc').isHidden());
+   } else {
+    await page.locator('#setup-backend').selectOption('manual');
+    assert.equal(await page.locator('#setup-asp').inputValue(),'https://custom.example');
+    assert(await page.locator('#setup-rpc').isVisible());
+   }
    const checkbox=await page.locator('#setup-ack').boundingBox();
    assert(checkbox.width<=24 && checkbox.height<=24,'Checkbox must remain compact');
    const ack=await page.locator('.setup-ack').filter({has:page.locator('#setup-ack')}).boundingBox(),buttons=await page.locator('.setup-actions').boundingBox();
@@ -46,6 +47,6 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
    if(process.env.SCREENSHOT_DIR) await page.screenshot({path:path.join(process.env.SCREENSHOT_DIR,`setup-${width}-${installed}.png`),fullPage:true});
    await page.close();
   }
-  console.log('PASS browser setup: mobile/desktop, installed/manual node, ASP default/edit retention, compact checkbox, separate actions, no overflow/errors');
+  console.log('PASS browser setup: mobile/desktop, installed/locked-manual node, no public Electrum entry, ASP default/edit retention, compact checkbox, separate actions, no overflow/errors');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});

@@ -111,7 +111,7 @@ def supervise():
             if tor_args and tor.poll() is not None and time.monotonic() >= tor_retry_at:
                 tor = start(tor_args, os.environ)
                 tor_retry_at = time.monotonic() + 10
-            if os.environ.get('PAPERCLIP_NODE_RPC_URL') and time.monotonic() >= platform_retry_at:
+            if (os.environ.get('PAPERCLIP_NODE_RPC_URL') or os.environ.get('PAPERCLIP_ELECTRUM_URL')) and time.monotonic() >= platform_retry_at:
                 from platform_node import prepare
                 from pruned_rpc import Node
                 try:

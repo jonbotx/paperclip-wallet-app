@@ -87,5 +87,52 @@ class PlatformNodeTests(unittest.TestCase):
             self.assertIn(str(cookie), json.loads((root / 'platform-wallet.json').read_text())['bitcoind']['bitcoind_auth']['cookie']['cookie'])
 
 
+class ElectrumPlatformTests(unittest.TestCase):
+    env = {'PAPERCLIP_ELECTRUM_URL': 'tcp://10.0.3.1:50001'}
+
+    def test_local_electrum_connection_is_written_without_credentials(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.assertTrue(prepare(root, self.env, FakeNode))
+            connection = json.loads((root / 'platform-wallet.json').read_text())
+            self.assertEqual(connection, {'electrum': {'url': 'tcp://10.0.3.1:50001', 'certificate_sha256': None, 'use_tor': False}})
+            self.assertFalse((root / 'backend.json').exists())
+
+    def test_electrum_takes_precedence_over_installed_rpc_node(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            both = dict(self.env, PAPERCLIP_NODE_RPC_URL='http://node:18443', PAPERCLIP_NODE_RPC_USER='user', PAPERCLIP_NODE_RPC_PASSWORD='secret')
+            prepare(root, both, FakeNode)
+            self.assertIn('electrum', json.loads((root / 'platform-wallet.json').read_text()))
+
+    def test_electrum_certificate_pin_is_lowercased(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            pin = 'AB' * 32
+            prepare(root, dict(self.env, PAPERCLIP_ELECTRUM_URL='ssl://10.0.3.1:50002', PAPERCLIP_ELECTRUM_CERT_SHA256=pin), FakeNode)
+            self.assertEqual(json.loads((root / 'platform-wallet.json').read_text())['electrum']['certificate_sha256'], pin.lower())
+
+    def test_pin_rejects_plaintext_and_non_hex(self):
+        for fields in ({'PAPERCLIP_ELECTRUM_URL': 'tcp://10.0.3.1:50001', 'PAPERCLIP_ELECTRUM_CERT_SHA256': 'ab' * 32},
+                       {'PAPERCLIP_ELECTRUM_URL': 'ssl://10.0.3.1:50002', 'PAPERCLIP_ELECTRUM_CERT_SHA256': 'nothex'}):
+            with tempfile.TemporaryDirectory() as temp:
+                with self.assertRaises(ValueError):
+                    prepare(Path(temp), fields, FakeNode)
+
+    def test_reject_invalid_electrum_url(self):
+        for url in ('http://10.0.3.1:50001', 'tcp://10.0.3.1', 'tcp://user:pass@10.0.3.1:50001',
+                    'tcp://10.0.3.1:50001/?x=1', 'tcp://10.0.3.1:50001/path'):
+            with tempfile.TemporaryDirectory() as temp:
+                with self.assertRaises(ValueError):
+                    prepare(Path(temp), {'PAPERCLIP_ELECTRUM_URL': url}, FakeNode)
+
+    def test_electrum_connection_heals_to_a_new_bridge_address(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            prepare(root, self.env, FakeNode)
+            prepare(root, {'PAPERCLIP_ELECTRUM_URL': 'tcp://10.0.3.1:50099'}, FakeNode)
+            self.assertEqual(json.loads((root / 'platform-wallet.json').read_text())['electrum']['url'], 'tcp://10.0.3.1:50099')
+
+
 if __name__ == '__main__':
     unittest.main()

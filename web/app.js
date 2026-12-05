@@ -138,6 +138,9 @@ async function unlockWallet(value) {
       }
       const installed = await api('wallet/platform-node').catch(() => ({available: false}));
       $('setup-installed').disabled = !installed.available;
+      // Lock to the server's installed index when it is present: the manual RPC
+      // option stays selectable only when no installed node supplies the chain.
+      $('setup-manual').disabled = !!installed.available;
       $('setup-backend').value = installed.available ? 'installed' : 'manual';
       setupBackend();$('setup').hidden = false;
       status('Choose your XBT backend and ASP to create a wallet.');
@@ -161,17 +164,6 @@ function endpoint(id, protocols) {
 function setupChainSource() {
   const backend = $('setup-backend').value;
   if (backend === 'installed') return 'platform';
-  if (backend === 'electrum') {
-    const url = new URL($('setup-electrum').value.trim());
-    if (!['ssl:', 'tcp:'].includes(url.protocol) || !url.hostname || !Number(url.port) ||
-        url.username || url.password || url.search || url.hash || !['', '/'].includes(url.pathname))
-      throw new Error('Enter an Electrum server address such as ssl://host:50002 or tcp://host:50001.');
-    const pin = $('setup-electrum-pin').value.trim();
-    if (pin && (url.protocol !== 'ssl:' || !/^[a-f0-9]{64}$/i.test(pin)))
-      throw new Error('A certificate fingerprint requires TLS and 64 hexadecimal digits.');
-    const onion = url.hostname.toLowerCase().replace(/\.$/, '').endsWith('.onion');
-    return {electrum: {url: url.href, certificate_sha256: pin || null, use_tor: onion || $('setup-electrum-tor').checked}};
-  }
   if (backend !== 'manual') throw new Error('Choose a chain connection.');
   const user = $('setup-user').value, pass = $('setup-password').value;
   if (!user || !pass) throw new Error('RPC credentials are required.');
@@ -179,16 +171,14 @@ function setupChainSource() {
 }
 function setupBackend() {
   const manual = $('setup-backend').value === 'manual';
-  const electrum = $('setup-backend').value === 'electrum';
-  $('setup-electrum-fields').hidden = !electrum;
-  $('setup-electrum-fields').disabled = !electrum;
-  $('setup-network').disabled = !manual && !electrum;
+  $('setup-network').disabled = !manual;
   if ($('setup-network').disabled) $('setup-network').value = 'mainnet';
   $('show-rpc-password').hidden = !manual;
   for (const id of ['setup-rpc', 'setup-user', 'setup-password']) {
     $(id).disabled = !manual;
     $(id).closest('label').hidden = !manual;
   }
+  $('setup-backend-hint').hidden = manual;
 }
 $('setup-backend').onchange = setupBackend;
 function setupDiceClear() {
